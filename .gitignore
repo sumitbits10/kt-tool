@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.hypothesis/
+.pytest_cache/
+
+# Environment (contains secrets)
+.env
+
+# ChromaDB data (user-specific, regenerated via ingestion)
+chroma_data/
+
+# IDE
+.vscode/
+.idea/

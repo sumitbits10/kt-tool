@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KT &amp; Debug Assistant</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f0f1a;
+    --surface: #1a1a2e;
+    --surface-alt: #222240;
+    --surface-hover: #2a2a4a;
+    --border: #333355;
+    --text: #e0e0f0;
+    --text-muted: #8888aa;
+    --accent: #7c6ff7;
+    --accent-hover: #9488ff;
+    --accent-dim: rgba(124,111,247,0.15);
+    --user-bg: #2d2860;
+    --assistant-bg: #1e1e38;
+    --error-bg: #3a1525;
+    --green: #4ade80;
+    --red: #f87171;
+    --yellow: #fbbf24;
+    --radius: 12px;
+    --sidebar-width: 340px;
+  }
+
+  body {
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    overflow: hidden;
+  }
+
+  /* ---- Sidebar ---- */
+  .sidebar {
+    width: var(--sidebar-width);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    transition: transform 0.3s;
+  }
+  .sidebar.hidden { transform: translateX(calc(-1 * var(--sidebar-width))); position: absolute; z-index: 10; height: 100%; }
+  .sidebar-header {
+    padding: 18px 16px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .sidebar-header h2 { font-size: 0.95rem; font-weight: 600; }
+  .sidebar-tabs { display: flex; border-bottom: 1px solid var(--border); }
+  .sidebar-tab {
+    flex: 1; padding: 10px; text-align: center; font-size: 0.8rem;
+    color: var(--text-muted); cursor: pointer; border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+  }
+  .sidebar-tab:hover { color: var(--text); background: var(--surface-alt); }
+  .sidebar-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .sidebar-content { flex: 1; overflow-y: auto; padding: 12px; }
+</style>
+</head>
+<body>
+
+<!-- Sidebar -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-header">
+    <h2>📚 Knowledge Base</h2>
+    <button onclick="toggleSidebar()" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:1.2rem;">✕</button>
+  </div>
+  <div class="sidebar-tabs">
+    <div class="sidebar-tab active" onclick="showTab('faq')" id="tabFaq">FAQs</div>
+    <div class="sidebar-tab" onclick="showTab('glossary')" id="tabGlossary">Glossary</div>
+    <div class="sidebar-tab" onclick="showTab('quickstart')" id="tabQuickstart">Quick Start</div>
+    <div class="sidebar-tab" onclick="showTab('ingest')" id="tabIngest">⚙ Ingest</div>
+  </div>
+  <div class="sidebar-content" id="sidebarContent"></div>
+</aside>
+
+<!-- Main chat area -->
+<div style="flex:1;display:flex;flex-direction:column;min-width:0;">
+
+  <!-- Header -->
+  <header style="display:flex;align-items:center;justify-content:space-between;padding:12px 20px;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;">
+    <div style="display:flex;align-items:center;gap:12px;">
+      <button onclick="toggleSidebar()" id="sidebarToggle" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:1.3rem;" title="Toggle sidebar">☰</button>
+      <h1 style="font-size:1.1rem;font-weight:600;">KT &amp; Debug Assistant</h1>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;font-size:0.8rem;color:var(--text-muted);">
+      <div id="statusDot" style="width:9px;height:9px;border-radius:50%;background:var(--red);"></div>
+      <span id="statusText">Checking…</span>
+    </div>
+  </header>
+
+  <!-- Messages -->
+  <main id="messages" role="log" aria-live="polite" style="flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:14px;"></main>
+
+  <!-- Input bar -->
+  <form id="chatForm" autocomplete="off" style="display:flex;align-items:flex-end;gap:10px;padding:12px 20px;background:var(--surface);border-top:1px solid var(--border);flex-shrink:0;">
+    <select id="modeSelect" aria-label="Query mode" style="background:var(--surface-alt);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:9px 10px;font-size:0.83rem;cursor:pointer;">
+      <option value="kt">🎓 Knowledge Transfer</option>
+      <option value="debug">🐛 Debug</option>
+      <option value="agent-kt">🤖 Agent: KT (multi-step)</option>
+      <option value="agent-debug">🤖 Agent: Debug (multi-step)</option>
+    </select>
+    <textarea id="queryInput" rows="1" placeholder="Ask about the codebase or paste a stack trace…" aria-label="Query input"
+      style="flex:1;background:var(--surface-alt);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:0.88rem;font-family:inherit;resize:none;min-height:42px;max-height:180px;line-height:1.4;"></textarea>
+    <button type="submit" id="sendBtn" style="background:var(--accent);color:#fff;border:none;border-radius:8px;padding:10px 22px;font-size:0.88rem;font-weight:500;cursor:pointer;transition:background 0.15s;">Send</button>
+  </form>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var messagesEl = document.getElementById('messages');
+  var queryInput = document.getElementById('queryInput');
+  var modeSelect = document.getElementById('modeSelect');
+  var chatForm   = document.getElementById('chatForm');
+  var sendBtn    = document.getElementById('sendBtn');
+  var statusDot  = document.getElementById('statusDot');
+  var statusText = document.getElementById('statusText');
+  var sidebarContent = document.getElementById('sidebarContent');
+  var isSending = false;
+  var chatHistory = [];  // sliding window of last 6 messages
+
+  // ---- FAQ Data ----
+  var faqs = [
+    { q: "What is BuyerPortal?", a: "A multi-tenant Java web portal (OHRCC) for HR self-service. Employees access HR services, submit inquiries, manage e-forms, and interact with ticketing systems." },
+    { q: "How does authentication work?", a: "Primary: SAML2 SSO from identity providers. Fallback: SQL Server username/password validation. Sessions managed via OHRCCSession with 30-min timeout." },
+    { q: "What is ReflectionDataAccess?", a: "The core data access layer. Maps database stored procedure results to Java beans using reflection. Column names must match bean property names." },
+    { q: "How does the AskHR integration work?", a: "Connects to Remedy WQM or ServiceNow for HR ticketing. Supports legacy, v8, and SNOW versions. Toggled per client via properties." },
+    { q: "What is the ContentDelivery module?", a: "Manages portal content — pages, navigation, banners, search, email delivery. Uses ContentLoader with caching for performance." },
+    { q: "How does multi-tenancy work?", a: "Client-specific properties prefixed with client name (e.g., Accenture_askhr.useStub). URL-based routing, separate datasources and logging per client." },
+    { q: "What are E-Forms?", a: "Electronic forms for HR processes. Employees submit forms with attachments, tracked via EFormRetrievalService and EFormSubmissionService." },
+    { q: "How do I trace a request through the code?", a: "SecurityFilters → DispatcherServlet → Controller → Service → ReflectionDataAccess → Database. Check ahrs_ohrcc.log for 'execution starts/ends'." },
+    { q: "What is the Provisioning module?", a: "Handles user account creation. ProvisioningController → ProvisioningHandler → email notifications on account setup." },
+    { q: "How do batch jobs work?", a: "BatchJobService orchestrates scheduled tasks: WQM sync, DB publishing, content cache refresh. Logged to rccbatchjob.log." },
+    { q: "What database does it use?", a: "Microsoft SQL Server via JNDI datasource (jdbc/ohrcc_development). All access through stored procedures via ReflectionDataAccess." },
+    { q: "How do I debug a NullPointerException in DAS?", a: "Check: 1) Stored procedure exists and returns expected columns, 2) Bean class has matching setters (case-sensitive), 3) JNDI datasource is configured." },
+  ];
+
+  // ---- Glossary Data ----
+  var glossary = [
+    { term: "OHRCC", def: "Online HR Contact Center — the internal name for the BuyerPortal application." },
+    { term: "DAS", def: "Data Access Service — the database abstraction layer using ReflectionDataAccess." },
+    { term: "SAML2", def: "Security Assertion Markup Language 2.0 — the SSO protocol used for authentication." },
+    { term: "WQM", def: "Work Queue Manager — BMC Remedy's ticketing system integrated via AskHR." },
+    { term: "SNOW", def: "ServiceNow — alternative ticketing system for some clients." },
+    { term: "OHRCCSession", def: "Custom session wrapper storing EmployeeProfile, client context, and locale." },
+    { term: "OHRCCRequest", def: "Custom request wrapper providing getOHRCCSession() and helper methods." },
+    { term: "EmployeeProfile", def: "User data object loaded after authentication, contains attributes from DB." },
+    { term: "ContentLoader", def: "Loads and caches portal content (pages, navigation, banners) from the database." },
+    { term: "ResourceRetrieval", def: "Central utility for reading client-specific application properties." },
+    { term: "OHRCCConstants", def: "Class containing all constant values — procedure names, property keys, etc." },
+    { term: "SecurityFilters", def: "Servlet filter applied to all URLs. Validates HTTP methods, blocks injection." },
+    { term: "BeanList", def: "Custom ArrayList holding bean instances populated from database ResultSets." },
+    { term: "ActionForm", def: "Form bean pattern — carries data between controllers and JSP views." },
+    { term: "JNDI", def: "Java Naming and Directory Interface — used to look up datasources in Tomcat." },
+    { term: "JSP", def: "JavaServer Pages — template engine for rendering HTML views." },
+    { term: "HRXML", def: "HR-XML standard for employee data exchange between systems." },
+    { term: "Proxy/Delegation", def: "Feature allowing one employee to act on behalf of another." },
+  ];
+
+  // ---- Quick Start Data ----
+  var quickstart = [
+    { title: "🔍 Ask about architecture", examples: ["What is BuyerPortal?", "What are the main modules?", "How is the project structured?"] },
+    { title: "🔐 Authentication questions", examples: ["How does SAML2 login work?", "What does SecurityFilters do?", "How are sessions managed?"] },
+    { title: "🗄️ Database questions", examples: ["How does ReflectionDataAccess work?", "What stored procedures are used?", "How is data accessed?"] },
+    { title: "🔗 Integration questions", examples: ["How does AskHR integration work?", "What is the ServiceNow integration?", "How does CMS work?"] },
+    { title: "🐛 Debug mode tips", examples: ["Paste a stack trace in Debug mode", "Ask about NullPointerException in DAS", "Ask about SAML auth failures"] },
+  ];
+
+  // ---- Sidebar rendering ----
+  function showTab(tab) {
+    document.querySelectorAll('.sidebar-tab').forEach(function(t) { t.classList.remove('active'); });
+    document.getElementById('tab' + tab.charAt(0).toUpperCase() + tab.slice(1)).classList.add('active');
+
+    if (tab === 'faq') renderFaqs();
+    else if (tab === 'glossary') renderGlossary();
+    else if (tab === 'ingest') renderIngest();
+    else renderQuickstart();
+  }
+
+  function renderFaqs() {
+    var html = '';
+    faqs.forEach(function(f, i) {
+      html += '<div style="margin-bottom:8px;border:1px solid var(--border);border-radius:8px;overflow:hidden;">';
+      html += '<div onclick="toggleFaq(' + i + ')" style="padding:10px 12px;cursor:pointer;font-size:0.83rem;font-weight:500;display:flex;justify-content:space-between;align-items:center;background:var(--surface-alt);">';
+      html += '<span>' + f.q + '</span><span id="faqIcon' + i + '" style="transition:transform 0.2s;">▸</span></div>';
+      html += '<div id="faqBody' + i + '" style="display:none;padding:10px 12px;font-size:0.8rem;color:var(--text-muted);line-height:1.5;border-top:1px solid var(--border);">' + f.a;
+      html += '<br><button onclick="askFaq(\'' + f.q.replace(/'/g, "\\'") + '\')" style="margin-top:8px;background:var(--accent-dim);color:var(--accent);border:1px solid var(--accent);border-radius:6px;padding:4px 12px;font-size:0.75rem;cursor:pointer;">Ask this →</button>';
+      html += '</div></div>';
+    });
+    sidebarContent.innerHTML = html;
+  }
+
+  function renderGlossary() {
+    var html = '<input type="text" id="glossarySearch" placeholder="Search terms..." oninput="filterGlossary()" style="width:100%;padding:8px 10px;margin-bottom:10px;background:var(--surface-alt);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.83rem;">';
+    html += '<div id="glossaryList">';
+    glossary.forEach(function(g) {
+      html += '<div class="glossary-item" style="padding:8px 0;border-bottom:1px solid var(--border);">';
+      html += '<span style="color:var(--accent);font-weight:600;font-size:0.83rem;">' + g.term + '</span>';
+      html += '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px;line-height:1.4;">' + g.def + '</div></div>';
+    });
+    html += '</div>';
+    sidebarContent.innerHTML = html;
+  }
+
+  function renderQuickstart() {
+    var html = '<div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:12px;">Click any example to ask it directly:</div>';
+    quickstart.forEach(function(s) {
+      html += '<div style="margin-bottom:14px;">';
+      html += '<div style="font-size:0.83rem;font-weight:600;margin-bottom:6px;">' + s.title + '</div>';
+      s.examples.forEach(function(ex) {
+        html += '<button onclick="askFaq(\'' + ex.replace(/'/g, "\\'") + '\')" style="display:block;width:100%;text-align:left;padding:7px 10px;margin-bottom:4px;background:var(--surface-alt);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.78rem;cursor:pointer;transition:background 0.15s;"';
+        html += ' onmouseover="this.style.background=\'var(--surface-hover)\'" onmouseout="this.style.background=\'var(--surface-alt)\'">' + ex + '</button>';
+      });
+      html += '</div>';
+    });
+    sidebarContent.innerHTML = html;
+  }
+
+  // ---- Ingest Panel ----
+  function renderIngest() {
+    var html = '<div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:14px;">Index your codebase and documentation so the assistant can answer questions about them.</div>';
+
+    html += '<div style="margin-bottom:12px;">';
+    html += '<label style="font-size:0.8rem;font-weight:600;display:block;margin-bottom:4px;">Source Code Directory</label>';
+    html += '<input type="text" id="ingestSourceDir" placeholder="C:/path/to/your/src" style="width:100%;padding:8px 10px;background:var(--surface-alt);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.82rem;font-family:Consolas,monospace;">';
+    html += '</div>';
+
+    html += '<div style="margin-bottom:12px;">';
+    html += '<label style="font-size:0.8rem;font-weight:600;display:block;margin-bottom:4px;">Documentation Directory <span style="color:var(--text-muted);font-weight:400;">(optional)</span></label>';
+    html += '<input type="text" id="ingestDocDir" placeholder="C:/path/to/your/docs" style="width:100%;padding:8px 10px;background:var(--surface-alt);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.82rem;font-family:Consolas,monospace;">';
+    html += '</div>';
+
+    html += '<div style="margin-bottom:12px;">';
+    html += '<label style="font-size:0.8rem;font-weight:600;display:block;margin-bottom:4px;">File Extensions</label>';
+    html += '<input type="text" id="ingestExtensions" value=".java, .xml, .properties, .jsp, .md, .txt, .yaml, .yml, .json, .py, .js, .ts" style="width:100%;padding:8px 10px;background:var(--surface-alt);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.78rem;">';
+    html += '</div>';
+
+    html += '<div style="margin-bottom:12px;display:flex;gap:12px;">';
+    html += '<div style="flex:1;"><label style="font-size:0.8rem;font-weight:600;display:block;margin-bottom:4px;">Chunk Size</label>';
+    html += '<input type="number" id="ingestChunkSize" value="1500" min="200" max="5000" style="width:100%;padding:8px 10px;background:var(--surface-alt);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.82rem;"></div>';
+    html += '<div style="flex:1;"><label style="font-size:0.8rem;font-weight:600;display:block;margin-bottom:4px;">Overlap</label>';
+    html += '<input type="number" id="ingestOverlap" value="200" min="0" max="1000" style="width:100%;padding:8px 10px;background:var(--surface-alt);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.82rem;"></div>';
+    html += '</div>';
+
+    html += '<div style="margin-bottom:14px;">';
+    html += '<label style="display:flex;align-items:center;gap:8px;font-size:0.8rem;cursor:pointer;">';
+    html += '<input type="checkbox" id="ingestClear" checked style="accent-color:var(--accent);"> Clear existing data before ingesting</label>';
+    html += '</div>';
+
+    html += '<button onclick="runIngest()" id="ingestBtn" style="width:100%;padding:10px;background:var(--accent);color:#fff;border:none;border-radius:8px;font-size:0.85rem;font-weight:500;cursor:pointer;transition:background 0.15s;">🚀 Start Ingestion</button>';
+
+    html += '<div id="ingestStatus" style="margin-top:12px;display:none;"></div>';
+
+    html += '<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);">';
+    html += '<div style="font-size:0.8rem;font-weight:600;margin-bottom:8px;">Recent Presets</div>';
+    html += '<button onclick="fillPreset(\'java\')" style="display:block;width:100%;text-align:left;padding:7px 10px;margin-bottom:4px;background:var(--surface-alt);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.78rem;cursor:pointer;">☕ Java Project (.java, .xml, .properties, .jsp)</button>';
+    html += '<button onclick="fillPreset(\'python\')" style="display:block;width:100%;text-align:left;padding:7px 10px;margin-bottom:4px;background:var(--surface-alt);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.78rem;cursor:pointer;">🐍 Python Project (.py, .yaml, .toml, .txt)</button>';
+    html += '<button onclick="fillPreset(\'fullstack\')" style="display:block;width:100%;text-align:left;padding:7px 10px;margin-bottom:4px;background:var(--surface-alt);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:0.78rem;cursor:pointer;">🌐 Full Stack (.java, .js, .ts, .html, .css, .xml, .json)</button>';
+    html += '</div>';
+
+    sidebarContent.innerHTML = html;
+  }
+
+  window.fillPreset = function(type) {
+    var extMap = {
+      java: '.java, .xml, .properties, .jsp, .md, .txt',
+      python: '.py, .yaml, .yml, .toml, .txt, .md, .json',
+      fullstack: '.java, .js, .ts, .jsx, .tsx, .html, .css, .xml, .json, .yaml, .properties, .md'
+    };
+    var el = document.getElementById('ingestExtensions');
+    if (el) el.value = extMap[type] || extMap.java;
+  };
+
+  window.runIngest = function() {
+    var sourceDir = document.getElementById('ingestSourceDir').value.trim();
+    if (!sourceDir) { alert('Please enter a source code directory path.'); return; }
+
+    var docDir = document.getElementById('ingestDocDir').value.trim() || null;
+    var extensions = document.getElementById('ingestExtensions').value.split(',').map(function(e) { return e.trim(); }).filter(Boolean);
+    var chunkSize = parseInt(document.getElementById('ingestChunkSize').value) || 1500;
+    var overlap = parseInt(document.getElementById('ingestOverlap').value) || 200;
+    var clearExisting = document.getElementById('ingestClear').checked;
+
+    var btn = document.getElementById('ingestBtn');
+    var statusDiv = document.getElementById('ingestStatus');
+    btn.disabled = true;
+    btn.textContent = '⏳ Ingesting...';
+    statusDiv.style.display = 'block';
+    statusDiv.innerHTML = '<div style="font-size:0.8rem;color:var(--yellow);">Ingestion in progress. This may take a few minutes for large codebases...</div>';
+
+    var payload = {
+      source_dir: sourceDir,
+      file_extensions: extensions,
+      chunk_size: chunkSize,
+      chunk_overlap: overlap,
+      clear_existing: clearExisting
+    };
+    if (docDir) payload.doc_dir = docDir;
+
+    fetch('/ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+    .then(function(r) {
+      if (!r.ok) return r.json().then(function(e) { throw new Error(e.detail || JSON.stringify(e)); });
+      return r.json();
+    })
+    .then(function(d) {
+      var html = '<div style="padding:10px;background:rgba(74,222,128,0.1);border:1px solid var(--green);border-radius:8px;font-size:0.8rem;">';
+      html += '<div style="color:var(--green);font-weight:600;margin-bottom:6px;">✓ Ingestion Complete</div>';
+      html += '<div>Files processed: ' + d.files_processed + '</div>';
+      html += '<div>Chunks created: ' + d.chunks_created + '</div>';
+      html += '<div>Duration: ' + d.duration_seconds + 's</div>';
+      if (d.errors && d.errors.length > 0) {
+        html += '<div style="color:var(--yellow);margin-top:6px;">Warnings: ' + d.errors.length + ' files skipped</div>';
+      }
+      html += '</div>';
+      statusDiv.innerHTML = html;
+      checkStatus();
+    })
+    .catch(function(e) {
+      statusDiv.innerHTML = '<div style="padding:10px;background:var(--error-bg);border:1px solid var(--red);border-radius:8px;font-size:0.8rem;color:var(--red);">✗ Error: ' + e.message + '</div>';
+    })
+    .finally(function() {
+      btn.disabled = false;
+      btn.textContent = '🚀 Start Ingestion';
+    });
+  };
+
+  // ---- Global functions ----
+  window.toggleFaq = function(i) {
+    var body = document.getElementById('faqBody' + i);
+    var icon = document.getElementById('faqIcon' + i);
+    if (body.style.display === 'none') { body.style.display = 'block'; icon.style.transform = 'rotate(90deg)'; }
+    else { body.style.display = 'none'; icon.style.transform = 'rotate(0deg)'; }
+  };
+
+  window.askFaq = function(q) {
+    queryInput.value = q;
+    sendMessage();
+  };
+
+  window.filterGlossary = function() {
+    var search = document.getElementById('glossarySearch').value.toLowerCase();
+    document.querySelectorAll('.glossary-item').forEach(function(el) {
+      el.style.display = el.textContent.toLowerCase().includes(search) ? 'block' : 'none';
+    });
+  };
+
+  window.toggleSidebar = function() {
+    document.getElementById('sidebar').classList.toggle('hidden');
+  };
+
+  window.showTab = showTab;
+
+  // ---- Auto-resize textarea ----
+  queryInput.addEventListener('input', function () {
+    this.style.height = 'auto';
+    this.style.height = Math.min(this.scrollHeight, 180) + 'px';
+  });
+
+  function scrollToBottom() { messagesEl.scrollTop = messagesEl.scrollHeight; }
+
+  function addMessage(role, content) {
+    var div = document.createElement('div');
+    var bgMap = { user: 'var(--user-bg)', assistant: 'var(--assistant-bg)', error: 'var(--error-bg)' };
+    var alignMap = { user: 'flex-end', assistant: 'flex-start', error: 'center' };
+    div.style.cssText = 'max-width:80%;padding:12px 16px;border-radius:var(--radius);line-height:1.55;font-size:0.9rem;white-space:pre-wrap;word-wrap:break-word;align-self:' + alignMap[role] + ';background:' + bgMap[role] + ';';
+    if (role === 'error') div.style.color = 'var(--red)';
+    if (typeof content === 'string') div.textContent = content;
+    else div.appendChild(content);
+    messagesEl.appendChild(div);
+    scrollToBottom();
+    return div;
+  }
+
+  function showLoading() {
+    var div = document.createElement('div');
+    div.id = 'loadingIndicator';
+    div.style.cssText = 'align-self:flex-start;padding:12px 20px;';
+    div.innerHTML = '<span style="display:inline-block;width:8px;height:8px;margin:0 2px;background:var(--text-muted);border-radius:50%;animation:bounce 1.2s infinite ease-in-out;"></span><span style="display:inline-block;width:8px;height:8px;margin:0 2px;background:var(--text-muted);border-radius:50%;animation:bounce 1.2s infinite ease-in-out 0.2s;"></span><span style="display:inline-block;width:8px;height:8px;margin:0 2px;background:var(--text-muted);border-radius:50%;animation:bounce 1.2s infinite ease-in-out 0.4s;"></span>';
+    messagesEl.appendChild(div);
+    scrollToBottom();
+  }
+  function hideLoading() { var el = document.getElementById('loadingIndicator'); if (el) el.remove(); }
+
+  // ---- Text-to-Speech ----
+  var currentUtterance = null;
+
+  function speakText(text, btn) {
+    if (!('speechSynthesis' in window)) {
+      alert('Text-to-Speech is not supported in this browser.');
+      return;
+    }
+    // If already speaking this text, stop it
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      btn.textContent = '🔊 Speak';
+      currentUtterance = null;
+      return;
+    }
+    var utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 1.0;
+    utterance.pitch = 1.0;
+    utterance.lang = 'en-US';
+    utterance.onstart = function() { btn.textContent = '⏹ Stop'; };
+    utterance.onend = function() { btn.textContent = '🔊 Speak'; currentUtterance = null; };
+    utterance.onerror = function() { btn.textContent = '🔊 Speak'; currentUtterance = null; };
+    currentUtterance = utterance;
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function buildAssistantContent(data) {
+    var frag = document.createDocumentFragment();
+    var answerDiv = document.createElement('div');
+    answerDiv.style.marginBottom = '10px';
+    answerDiv.textContent = data.answer;
+    frag.appendChild(answerDiv);
+
+    // TTS button
+    var ttsBtn = document.createElement('button');
+    ttsBtn.textContent = '🔊 Speak';
+    ttsBtn.style.cssText = 'background:var(--accent-dim);color:var(--accent);border:1px solid var(--accent);border-radius:6px;padding:4px 12px;font-size:0.75rem;cursor:pointer;margin-bottom:6px;margin-right:6px;transition:background 0.15s;';
+    ttsBtn.onmouseover = function() { ttsBtn.style.background = 'var(--surface-hover)'; };
+    ttsBtn.onmouseout = function() { ttsBtn.style.background = 'var(--accent-dim)'; };
+    ttsBtn.onclick = function() { speakText(data.answer, ttsBtn); };
+    frag.appendChild(ttsBtn);
+
+    if (data.sources && data.sources.length > 0) {
+      var sourcesDiv = document.createElement('div');
+      sourcesDiv.style.cssText = 'margin-top:8px;border-top:1px solid var(--border);padding-top:8px;display:none;';
+      sourcesDiv.className = 'sources-section';
+      var toggleBtn = document.createElement('button');
+      toggleBtn.textContent = '📎 Show sources (' + data.sources.length + ')';
+      toggleBtn.style.cssText = 'background:none;border:none;color:var(--text-muted);font-size:0.75rem;cursor:pointer;padding:0;margin-top:6px;';
+      toggleBtn.onclick = function() {
+        if (sourcesDiv.style.display === 'none') { sourcesDiv.style.display = 'block'; toggleBtn.textContent = '📎 Hide sources'; }
+        else { sourcesDiv.style.display = 'none'; toggleBtn.textContent = '📎 Show sources (' + data.sources.length + ')'; }
+      };
+      var title = document.createElement('div');
+      title.style.cssText = 'font-size:0.75rem;color:var(--text-muted);margin-bottom:6px;';
+      title.textContent = 'Sources (' + data.sources.length + ')';
+      sourcesDiv.appendChild(title);
+      data.sources.forEach(function (src) {
+        var span = document.createElement('span');
+        var label = src.file_path || 'unknown';
+        if (src.start_line != null) { label += ':' + src.start_line; if (src.end_line != null && src.end_line !== src.start_line) label += '-' + src.end_line; }
+        span.textContent = label;
+        span.title = src.snippet || '';
+        span.style.cssText = 'display:inline-block;font-family:Consolas,monospace;font-size:0.75rem;background:var(--surface-alt);border:1px solid var(--border);border-radius:4px;padding:2px 8px;margin:2px 4px 2px 0;color:var(--accent);';
+        sourcesDiv.appendChild(span);
+      });
+      frag.appendChild(toggleBtn);
+      frag.appendChild(sourcesDiv);
+    }
+    return frag;
+  }
+
+  function checkStatus() {
+    fetch('/status').then(function (r) { return r.json(); }).then(function (d) {
+      var ready = d.ollama_available && d.ingestion_complete;
+      statusDot.style.background = ready ? 'var(--green)' : 'var(--red)';
+      var parts = [];
+      parts.push('LLM: ' + (d.ollama_available ? (d.ollama_model || 'ok') : 'offline'));
+      parts.push('Chunks: ' + (d.chromadb_chunks || 0));
+      parts.push(d.ingestion_complete ? 'Ingested' : 'Not ingested');
+      statusText.textContent = parts.join(' · ');
+    }).catch(function () { statusDot.style.background = 'var(--red)'; statusText.textContent = 'Backend unavailable'; });
+  }
+
+  function sendMessage() {
+    var query = queryInput.value.trim();
+    if (!query || isSending) return;
+    isSending = true; sendBtn.disabled = true;
+    addMessage('user', query);
+    queryInput.value = ''; queryInput.style.height = 'auto';
+    showLoading();
+    fetch('/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: query, mode: modeSelect.value, top_k: 10, history: chatHistory.slice(-6) }) })
+    .then(function (r) { if (!r.ok) return r.json().then(function (e) { throw new Error(e.detail || 'Request failed'); }); return r.json(); })
+    .then(function (d) {
+      hideLoading();
+      addMessage('assistant', buildAssistantContent(d));
+      chatHistory.push({ role: 'user', content: query });
+      chatHistory.push({ role: 'assistant', content: d.answer });
+      if (chatHistory.length > 10) chatHistory = chatHistory.slice(-10);
+    })
+    .catch(function (e) { hideLoading(); addMessage('error', e.message || 'Something went wrong.'); })
+    .finally(function () { isSending = false; sendBtn.disabled = false; queryInput.focus(); });
+  }
+
+  chatForm.addEventListener('submit', function (e) { e.preventDefault(); sendMessage(); });
+  queryInput.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
+
+  // Init
+  checkStatus();
+  renderFaqs();
+})();
+</script>
+
+<style>
+  @keyframes bounce { 0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; } 40% { transform: scale(1); opacity: 1; } }
+  @media (max-width: 768px) { .sidebar { display: none; } }
+</style>
+</body>
+</html>
